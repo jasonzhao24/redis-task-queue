@@ -1,4 +1,4 @@
-# Go Distributed Task Queue
+# Redis Task Queue
 
 A concurrent task queue written in Go and backed by Redis. Workers lease tasks through an atomic Lua script, and tasks held by workers that fail are redelivered automatically when their lease expires, giving at-least-once delivery without a separate reaper process.
 
