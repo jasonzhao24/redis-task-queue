@@ -73,17 +73,7 @@ Leases the next visible task for 2 seconds. Returns `204 No Content` when no tas
 curl "http://localhost:8080/dequeue?worker_id=worker-A"
 ```
 
-Response (the payload is base64-encoded because it is a Go `[]byte`):
-
-```json
-{
-  "ID": "1793997012493456300",
-  "Payload": "ZW5jb2RlX3ZpZGVvXzcyMHA=",
-  "WorkerID": "worker-A"
-}
-```
-
-The response also contains zero-valued `State`, `VisibleAt`, `RetryCount`, and `CreatedAt` fields, which are reserved for upcoming retry support and are not populated yet.
+The response is a Task JSON object. Payload is base64-encoded; ID and LeaseToken are needed for ACK. RetryCount counts prior deliveries. WaitedMs is queue wait for the first delivery and expiry-to-reclaim delay on retries.
 
 ### Acknowledge a task
 
@@ -94,7 +84,7 @@ Marks the task complete and deletes it permanently.
 ```bash
 curl -X POST http://localhost:8080/acknowledge \
   -H "Content-Type: application/json" \
-  -d '{"task_id": "1793997012493456300"}'
+  -d '{"task_id":"<ID from dequeue>","lease_token":"<LeaseToken from dequeue>"}'
 ```
 
 Returns `200 OK` on success.
@@ -133,8 +123,16 @@ The chaos test runs `FLUSHDB` on its Redis instance so that counts are exact. Ne
 
 ## Known Limitations and Roadmap
 
-- **Acknowledge is by task ID only.** A worker whose lease expired could acknowledge a task that another worker has since leased. Fixing this requires a per-lease token.
-- **No retry limit, backoff, or dead-letter queue yet.** A task that always fails is redelivered indefinitely.
-- **Task IDs are nanosecond timestamps,** so two enqueues in the same nanosecond could collide. A Redis counter or UUID would remove the risk.
-- **Single Redis node.** There is no replication or persistence tuning in the Compose file.
-- **Planned:** retries with exponential backoff and a dead-letter queue, a metrics endpoint, and a small dashboard showing queue depth, throughput, redeliveries, and latency percentiles.
+ACK requires the current lease token. Once a task is re-leased, the old token is rejected; expiry alone does not invalidate it before another lease is issued.
+
+There is no retry limit, backoff, or dead-letter queue yet, so a task that always fails can be redelivered indefinitely. Task IDs are random; collisions remain possible. Compose uses a single Redis node without replication or persistence tuning. Retries with backoff and a dead-letter queue remain planned.
+
+## Queue observability
+
+The dashboard at /dashboard is a bounded, queue-specific investigation view, not a replacement for tracing, alerting, or long-term metrics. Handoff delay measures lease expiry to the next reclaim; it does not measure failure to expiry or identify the cause. First deliveries are excluded. The view retains at most 1,000 recent handoffs.
+
+Outstanding tasks are split into eligible now (ready or expired) and unexpired leases; leases are not a count of active workers. Oldest tracked age covers at most 10,000 creation records and may omit older or untracked tasks.
+
+Successful ACK statistics use at most the last 1,000 completions and a 60-second window. Enqueue-to-ACK includes waiting, processing and retries; it is not a full external end-to-end measurement. Missing timing or worker metadata is not inferred.
+
+Snapshots use Redis time and refresh every five seconds. Optional telemetry is best effort and may be incomplete; the dashboard labels unavailable or stale data and bounded coverage. Integration tests require QUEUE_TEST_REDIS_ADDR to point at a disposable Redis and use unique keys. Do not point the separate chaos test at data you care about.

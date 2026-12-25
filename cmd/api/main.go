@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 
@@ -16,7 +16,8 @@ type EnqueueRequest struct {
 }
 
 type AcknowledgeRequest struct {
-	TaskID string `json:"task_id"`
+	TaskID     string `json:"task_id"`
+	LeaseToken string `json:"lease_token"`
 }
 
 func main() {
@@ -27,6 +28,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to initialize Redis client: %v", err)
 	}
+	registerDashboard(q)
 
 	http.HandleFunc("/enqueue", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -34,8 +36,10 @@ func main() {
 			return
 		}
 		var req EnqueueRequest
-		body, _ := io.ReadAll(r.Body)
-		json.Unmarshal(body, &req)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid JSON", http.StatusBadRequest)
+			return
+		}
 
 		task, err := q.Enqueue(ctx, []byte(req.Payload))
 		if err != nil {
@@ -68,6 +72,7 @@ func main() {
 			return
 		}
 
+		log.Printf("dequeue task=%s worker=%s retry=%d waited_ms=%d", task.ID, workerID, task.RetryCount, task.WaitedMs)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(task)
 	})
@@ -78,10 +83,16 @@ func main() {
 			return
 		}
 		var req AcknowledgeRequest
-		body, _ := io.ReadAll(r.Body)
-		json.Unmarshal(body, &req)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid JSON", http.StatusBadRequest)
+			return
+		}
 
-		err := q.Acknowledge(ctx, req.TaskID)
+		err := q.Acknowledge(ctx, req.TaskID, req.LeaseToken)
+		if errors.Is(err, queue.ErrLeaseLost) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

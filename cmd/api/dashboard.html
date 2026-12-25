@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Handoff latency · Redis Task Queue</title>
+<link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Inter;src:url("/inter.woff2") format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:dark;--accent:#54ebc0;--line:#283039;--muted:#a0adbc;--panel:#14191f}
+*{box-sizing:border-box}
+body{margin:0;background:#0b0f13;color:#f2f6fa;font:14px/1.5 Inter,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,nav{width:min(92%,1380px);margin:auto}
+header{border-bottom:1px solid var(--line);background:#101419}
+nav,.row,.brand,.actions,.key,.legend,.tabs{display:flex;align-items:center;gap:14px}
+nav{min-height:66px;gap:5vw}
+.brand{font-size:16px;font-weight:620;letter-spacing:-.5px;gap:10px}
+.tabs{gap:26px}
+a{color:var(--muted);text-decoration:none;font-weight:500;padding:22px 0;border-bottom:2px solid transparent}
+a:hover,a.active{color:var(--accent);border-color:currentColor}
+.row,.legend{justify-content:space-between;flex-wrap:wrap}
+main{padding:30px 0 64px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(28px,3vw,35px);line-height:1.25;letter-spacing:-.038em;font-weight:610}
+h2{font-size:17px;letter-spacing:-.35px;font-weight:620}
+p,.note,#status,small{color:var(--muted);font-size:13px;margin-top:6px}
+button,select,input{border:1px solid #35404c;color:#e2e9f1;background:#1b222b;font:500 13px Inter,"Segoe UI",sans-serif;border-radius:8px;padding:9px 13px;cursor:pointer}
+button:hover,select:hover,input:hover{border-color:var(--accent)}
+button:disabled{opacity:.55}
+#refresh{background:var(--accent);border-color:transparent;color:#08251e;font-weight:700}
+#refresh:hover{background:#8bffdc}
+svg{vertical-align:middle}
+#refresh svg{margin-right:7px}
+#status{margin:0;max-width:230px;font-size:12px}
+#demo{margin-left:auto}
+#demo[aria-pressed=true],#banner{color:#ffcc80;border-color:#856331}
+.stats,.plots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}
+.card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;min-width:0}
+.card{padding:18px 20px;position:relative;overflow:hidden;background:radial-gradient(ellipse at right bottom,color-mix(in srgb,var(--c, #54ebc0) 7%,transparent),transparent 68%),var(--panel)}
+.card span{display:flex;align-items:center;gap:9px;color:#bbc6d3;font-size:13px;font-weight:550}
+.card svg{color:var(--c)}
+strong{font-size:32px;display:block;margin-top:9px;letter-spacing:-.045em;font-weight:550}
+.summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(24px,4vw,72px);margin:30px 0 26px}
+.summary div{min-width:0}
+.summary dt{color:#b6c1ce;font-size:13px;font-weight:500;display:flex;align-items:center;gap:8px}
+.summary dt:before{content:"";width:14px;height:2px;background:var(--ink)}
+.summary dd{margin:0}
+.summary strong{margin:6px 0 8px;font-size:30px;line-height:1.2;font-weight:530;letter-spacing:-.04em;overflow-wrap:anywhere}
+.summary svg{width:100%;height:44px;display:block;color:var(--ink);cursor:crosshair;overflow:visible}
+.summary output{margin-left:auto;color:var(--ink);font-size:12px}
+.summary dt{flex-wrap:wrap}
+.summary:has(svg[hidden]) svg{display:none}
+@media(max-width:850px){
+    .summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 8vw}
+    .summary strong{font-size:25px}
+    .summary svg{height:36px}
+}
+@media(max-width:1050px){.summary output{display:none}}
+.plots{grid-template-columns:minmax(0,2.15fr) minmax(320px,1fr);margin:16px 0}
+.panel{padding:21px 23px}
+#chart{width:100%;height:276px;margin:10px 0}
+#reset-range{padding:6px 11px;font-size:12px}
+#range-note{font-size:12px;line-height:1.6;border-top:1px solid var(--line);padding-top:14px;color:#a5b2c2}
+#point-note{position:absolute;clip-path:inset(100%)}
+#interval-note{font-size:12px}
+#empty,#dist-empty,.blank{padding:72px 12px;text-align:center;background:repeating-linear-gradient(0deg,transparent 0 39px,#202831 39px 40px);margin:16px auto}
+.ring{width:164px;height:164px;margin:18px auto;display:grid;place-items:center;border-radius:50%}
+.core{background:var(--panel);width:136px;height:136px;border-radius:50%;display:grid;align-content:center;text-align:center;color:var(--muted);font-size:12px}
+.core strong{margin:0;color:white;font-size:28px}
+.legend{padding:7px 0;border-top:1px solid var(--line);font-size:13px;gap:8px}
+.legend b{margin-left:auto;font-weight:500}
+.legend small{width:58px;text-align:right;margin:0}
+i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c)}
+#samples,#health{margin-top:16px;scroll-margin:15px}
+input{cursor:text;width:185px}
+.scroll{overflow:auto;max-height:465px;margin:16px -23px -21px;border-radius:0 0 12px 12px}
+table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap;font-size:13px}
+th,td{padding:12px 23px;border-top:1px solid var(--line)}
+th{font-size:12px;font-weight:550;color:#b2bfcd;background:#1b2129;position:sticky;top:0}
+td:last-child{font:13px Consolas,monospace;color:#bdcada}
+td:nth-child(2){color:var(--accent)}
+tr:hover{background:#1b232c}
+#health .card{padding:12px 16px}
+#health strong{font-size:23px}
+#health p{overflow-wrap:anywhere}
+[hidden]{display:none!important}
+@media(max-width:1000px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.plots{grid-template-columns:100%}.actions{flex-wrap:wrap}}
+@media(max-width:700px){nav{flex-wrap:wrap;gap:8px;padding-top:12px}.tabs{order:3;width:100%;justify-content:space-between;gap:4px}a{padding:10px 0;font-size:13px}.brand{font-size:15px}.card{padding:12px}.card span{font-size:12px;gap:5px}.panel{padding:15px}.scroll{margin:14px -15px -15px}.stats{gap:9px}strong{font-size:25px}.actions{gap:8px}input{width:145px}th,td{padding:10px}#health .stats{grid-template-columns:100%}}
+strong em{font:500 .58em Inter,sans-serif;letter-spacing:-.025em;color:#afbbc8}
+
+#status{font-variant-numeric:tabular-nums}
+#status[data-ok]::before{content:"";display:inline-block;width:6px;height:6px;margin-right:8px;border-radius:50%;background:var(--accent)}
+
+</style></head>
+<body>
+<header><nav>
+<div class="brand"><svg width="31" height="32" viewBox="0 0 32 32" fill="#54ebc0"><path d="M1 9 16 1 31 9 16 17Z"/><path d="M1 13 16 21 31 13V18L16 26 1 18Z" opacity=".75"/><path d="M1 21 16 29 31 21V24L16 32 1 24Z" opacity=".45"/></svg>Redis Task Queue</div>
+<div class="tabs"><a href="#overview" class="active">Overview</a><a href="#samples">Samples</a><a href="#health">Queue health</a></div>
+<button id="demo" aria-pressed="false">Try demo</button>
+</nav></header>
+<main id="overview">
+<div class="row"><div><h1>Handoff latency</h1><p>Time from lease expiry to the next worker claiming the task.</p></div>
+<div class="actions"><span id="status" role="status">Loading…</span><button id="refresh"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg>Refresh</button></div></div>
+<p id="banner" hidden>Demo mode · Simulated handoffs only. Exit to see live queue health.</p>
+<dl class="summary" aria-label="Handoff summary">
+    <div style="--ink:#54ebc0"><dt>Samples<output></output></dt><dd><strong id="count">—</strong><svg hidden viewBox="0 0 240 44" preserveAspectRatio="none" role="img" aria-label="Samples by time interval"></svg></dd></div>
+    <div style="--ink:#72baff"><dt>Latest delay<output></output></dt><dd><strong id="latest">—</strong><svg hidden viewBox="0 0 240 44" preserveAspectRatio="none" role="img" aria-label="Latest delay by time interval"></svg></dd></div>
+    <div style="--ink:#b79aff"><dt>95th percentile<output></output></dt><dd><strong id="p95">—</strong><svg hidden viewBox="0 0 240 44" preserveAspectRatio="none" role="img" aria-label="95th percentile by time interval"></svg></dd></div>
+    <div style="--ink:#ffb876"><dt>Maximum delay<output></output></dt><dd><strong id="max">—</strong><svg hidden viewBox="0 0 240 44" preserveAspectRatio="none" role="img" aria-label="Maximum delay by time interval"></svg></dd></div>
+</dl>
+<div class="plots">
+<section class="panel"><div class="row"><h2>Delay over time</h2><button id="reset-range">Full window</button></div>
+<p id="empty">Waiting for a worker to reclaim an expired lease.<br><br><button id="preview">Preview with simulated data</button></p>
+<p id="series" hidden></p>
+<canvas id="chart" aria-label="Peak handoff delay per time interval in milliseconds"></canvas>
+<p id="range-note"></p><p id="point-note"></p><p id="interval-note">Drag to zoom · Click two points to measure the interval.</p></section>
+<section class="panel"><h2>Delay distribution</h2><p>Across the full window</p>
+<div id="distribution"></div><p id="dist-empty">No handoffs recorded yet.</p></section>
+</div>
+<section class="panel" id="samples"><div class="row"><div><h2>Handoff samples</h2><p id="shown"></p></div>
+<div class="actions"><input type="search" id="search" aria-label="Filter by task ID" placeholder="Filter by task ID"><select aria-label="Order samples" id="order"><option value="recent">Most recent</option><option value="slowest">Slowest first</option></select></div></div>
+<div class="scroll"><table>
+                <thead>
+                    <tr>
+                        <th scope="col">Time</th>
+                        <th scope="col">Delay</th>
+                        <th scope="col">Attempt</th>
+                        <th scope="col">Task ID</th>
+                    </tr>
+                </thead>
+                <tbody id="rows"></tbody>
+            </table>
+        <p class="blank" id="noRows">No matching samples</p></div></section>
+<section class="panel" id="health" aria-label="Queue health">
+            <h2>Queue health</h2>
+            <p id="health-status" role="status">Loading queue health...</p>
+            <div class="stats">
+                <div class="card"><span>Outstanding</span><strong id="health-total">—</strong></div>
+                <div class="card"><span>Eligible now</span><strong id="health-eligible">—</strong></div>
+                <div class="card"><span>Unexpired leases</span><strong id="health-leased">—</strong></div>
+                <div class="card"><span>Oldest tracked</span><strong id="health-oldest">—</strong></div>
+            </div>
+            <p id="health-coverage" class="note">Eligible includes ready or expired tasks. Leases are not a count of active workers.</p>
+            <div class="stats">
+                <div class="card"><span>ACKs / 60s</span><strong id="health-acks">—</strong></div>
+                <div class="card"><span>ACKs after retry</span><strong id="health-retries">—</strong></div>
+                <div class="card"><span>Enqueue to ACK p95</span><strong id="health-p95">—</strong></div>
+                <div class="card"><span>Timed ACKs / 60s</span><strong id="health-timed">—</strong></div>
+            </div>
+            <p id="health-window" class="note">Successful ACKs only; timings include wait, processing and retries.</p>
+            <p id="health-workers" class="note">Worker ACK activity: —</p>
+        </section>
+    </main>
+    <script>
+        const el = id => document.getElementById(id);
+        let demo=false; let samples = [], loading = false;
+        const ms = value => `${Math.round(value).toLocaleString()} ms`;
+        let graphRange = null, chartGeometry = null, brushStart = null;
+        function chartTime(t) { return new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3 }); }
+        function draw() {
+              tip.hidden = true;
+              drawDistribution(); el("reset-range").disabled=!graphRange;
+              const canvas = el("chart"), visible = graphRange ? samples.filter(s => s.time_ms >= graphRange[0] && s.time_ms <= graphRange[1]) : samples;
+              el("series").hidden = !samples.length;
+              canvas.style.display = samples.length ? "block" : "none"; el("empty").hidden = samples.length > 0;
+              if (!samples.length) { chartGeometry = null; el("range-note").textContent = "No samples loaded."; return; }
+              const width = canvas.clientWidth, height = 276, dpr = window.devicePixelRatio || 1;
+              canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
+              const ctx = canvas.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              const left = 65, right = width - 20, top = 20, bottom = height - 35;
+              const lo = graphRange ? graphRange[0] : samples[0].time_ms, hi = graphRange ? graphRange[1] : samples[samples.length - 1].time_ms;
+              // Keep the real peak timestamp for inspection and comparison.
+              const target = (hi - lo) / Math.max(12, (right-left)/11);
+              const scale = 10 ** Math.floor(Math.log10(Math.max(1,target)));
+              const step = [1,2,5,10].map(n=>n*scale).find(n=>n>=target);
+              const buckets = new Map();
+              for (const sample of visible) {
+                  const index = Math.floor((sample.time_ms-lo)/step);
+                  const peak = buckets.get(index);
+                  if (!peak || sample.wait_ms > peak.wait_ms) buckets.set(index,sample);
+              }
+              const peaks = [...buckets.values()];
+              const indices = [...buckets.keys()];
+              const interval = step < 1000 ? step+" ms" : step/1000+" s";
+              const gaps = indices.some((n,i)=>i && n-indices[i-1]>1);
+              el("series").textContent = "Peak delay per " + interval + (gaps ? " · Dashed lines bridge gaps in samples" : "");
+              const max = Math.max(1,...peaks.map(s=>s.wait_ms));
+              const x = t => hi === lo ? (left + right) / 2 : left + (t - lo) / (hi - lo) * (right - left), y = v => bottom - v / max * (bottom - top);
+              chartGeometry = { left, right, top, bottom, lo, hi, max, visible: peaks, width, height };
+              el("range-note").textContent = (graphRange ? "Selection" : "Full window") + " · " + visible.length.toLocaleString() + " samples · " + ((hi-lo)/1000).toFixed(3) + " s · " + new Date(lo).toLocaleDateString() + " local";
+              ctx.font = "12px Inter, system-ui"; ctx.fillStyle = "#9baabc"; ctx.strokeStyle = "#2b343f";
+              const ticks = max <= 4 ? max : 4;
+              for (let i = 0; i <= ticks; i++) { const value = max * i / ticks, yy = y(value); ctx.beginPath(); ctx.moveTo(left, yy); ctx.lineTo(right, yy); ctx.stroke(); ctx.textAlign = "right"; ctx.fillText(Number(value.toFixed(2)) + " ms", left - 8, yy + 4); }
+              ctx.textAlign = "left"; ctx.fillText(chartTime(lo), left, height - 10); ctx.textAlign = "right"; ctx.fillText(chartTime(hi), right, height - 10);
+              if (hi > lo && width > 480) { ctx.textAlign = "center"; ctx.fillText(chartTime((lo + hi) / 2), (left + right) / 2, height - 10); }
+              if (!visible.length) { ctx.textAlign = "center"; ctx.fillText("No loaded samples in this range", (left + right) / 2, (top + bottom) / 2); return; }
+              const fade = ctx.createLinearGradient(0,top,0,bottom);
+              fade.addColorStop(0,"#54ebc03d");
+              fade.addColorStop(1,"#54ebc004");
+              ctx.lineWidth=2.5;
+              ctx.lineCap="round";
+              ctx.lineJoin="round";
+              ctx.fillStyle=fade;
+              const px=i=>x(peaks[i].time_ms), py=i=>y(peaks[i].wait_ms);
+              // Fill each uninterrupted stretch separately so missing data is never zero.
+              for(let start=0; start<peaks.length;){
+                  let end=start;
+                  ctx.beginPath();
+                  ctx.moveTo(px(start),py(start));
+                  while(end+1<peaks.length && indices[end+1]===indices[end]+1){
+                      end++;
+                      ctx.lineTo(px(end),py(end));
+                  }
+                  ctx.strokeStyle="#54ebc0";
+                  ctx.stroke();
+                  ctx.lineTo(px(end),bottom);
+                  ctx.lineTo(px(start),bottom);
+                  ctx.closePath();
+                  ctx.fill();
+                  if(end+1<peaks.length){
+                      ctx.save();
+                      ctx.setLineDash([4,5]);
+                      ctx.lineWidth=1.5;
+                      ctx.strokeStyle="#54ebc090";
+                      ctx.beginPath();
+                      ctx.moveTo(px(end),py(end));
+                      ctx.lineTo(px(end+1),py(end+1));
+                      ctx.stroke();
+                      ctx.restore();
+                  }
+                  start=end+1;
+              }
+              ctx.fillStyle="#54ebc0";
+              peaks.forEach((s,i)=>{
+                  if(i && i<peaks.length-1 && indices[i]-indices[i-1]===1 &&
+                     indices[i+1]-indices[i]===1 && !(s.wait_ms>peaks[i-1].wait_ms && s.wait_ms>peaks[i+1].wait_ms)) return;
+                  ctx.beginPath();
+                  ctx.arc(px(i),py(i),3,0,Math.PI*2);
+                  ctx.fill();
+              });
+              if (tipPointer) showTip(tipPointer);
+        }
+        const chart = el("chart"); chart.style.touchAction = "none"; chart.style.cursor = "crosshair";
+        let firstPoint = null, compared = false;
+        function chartPosition(e) { const r = chart.getBoundingClientRect(); return { x: (e.clientX - r.left) * chartGeometry.width / r.width, y: (e.clientY - r.top) * chartGeometry.height / r.height }; }
+        function nearestPoint(p) {
+            if (!chartGeometry || !chartGeometry.visible.length) return null;
+            const g = chartGeometry; let best = null, distance = 18;
+            g.visible.forEach(s => { const x = g.hi === g.lo ? (g.left + g.right) / 2 : g.left + (s.time_ms - g.lo) / (g.hi - g.lo) * (g.right - g.left), y = g.bottom - s.wait_ms / g.max * (g.bottom - g.top), d = Math.hypot(p.x - x, p.y - y); if (d < distance) { best = s; distance = d; } });
+            return best;
+        }
+        function pointLabel(s) { return new Date(s.time_ms).toLocaleDateString() + " " + chartTime(s.time_ms) + " local, " + ms(s.wait_ms); }
+        const tip = document.createElement("div"); tip.hidden = true; tip.setAttribute("role", "tooltip"); tip.style.cssText = "position:fixed;z-index:1000;pointer-events:none;padding:8px 10px;border:1px solid #455360;border-radius:8px;background:#1b222b;color:#eff5ff;box-shadow:0 3px 10px rgba(0,0,0,.15);font:12px Inter, system-ui,sans-serif;white-space:nowrap"; document.body.appendChild(tip);
+        let tipPointer = null; function showTip(e) { if (!chartGeometry || brushStart) { tip.hidden = true; return; } const s = nearestPoint(chartPosition(e)); if (!s) { tip.hidden = true; return; } const g = chartGeometry, r = chart.getBoundingClientRect(); const x = g.hi === g.lo ? (g.left + g.right) / 2 : g.left + (s.time_ms - g.lo) / (g.hi - g.lo) * (g.right - g.left), y = g.bottom - s.wait_ms / g.max * (g.bottom - g.top); tip.textContent = pointLabel(s); tip.hidden = false; const px = r.left + x * r.width / g.width, py = r.top + y * r.height / g.height; tip.style.left = Math.max(4, Math.min(window.innerWidth - tip.offsetWidth - 4, px + 10)) + "px"; tip.style.top = Math.max(4, Math.min(window.innerHeight - tip.offsetHeight - 4, py - tip.offsetHeight - 10)) + "px"; }
+        chart.addEventListener("pointermove", e => { tipPointer = { clientX: e.clientX, clientY: e.clientY }; showTip(tipPointer); });
+        chart.addEventListener("pointerleave", () => { tipPointer = null; tip.hidden = true; }); chart.addEventListener("pointerdown", () => { tipPointer = null; tip.hidden = true; }); chart.addEventListener("pointercancel", () => { tipPointer = null; tip.hidden = true; }); window.addEventListener("scroll", () => { tipPointer = null; tip.hidden = true; }, { passive: true }); window.addEventListener("resize", () => { tipPointer = null; tip.hidden = true; });
+        chart.addEventListener("pointerdown", e => { if (!chartGeometry || e.button !== 0) return; const p = chartPosition(e), g = chartGeometry; if (p.x < g.left || p.x > g.right || p.y < g.top || p.y > g.bottom) return; brushStart = { x: p.x, g }; chart.setPointerCapture(e.pointerId); });
+        chart.addEventListener("pointermove", e => { if (!chartGeometry || brushStart) return; const s = nearestPoint(chartPosition(e)); el("point-note").textContent = s ? "Nearest sample: " + pointLabel(s) : "Hover near a point to inspect it."; });
+        chart.addEventListener("pointerup", e => {
+            if (!brushStart || !chartGeometry) return; const p = chartPosition(e), start = brushStart; brushStart = null; const g = start.g, clamp = x => Math.max(g.left, Math.min(g.right, x));
+            if (Math.abs(p.x - start.x) >= 8 && g.hi > g.lo) { const toTime = x => g.lo + (clamp(x) - g.left) / (g.right - g.left) * (g.hi - g.lo), a = toTime(start.x), b = toTime(p.x); if (a !== b) { graphRange = [Math.min(a, b), Math.max(a, b)]; firstPoint = null; compared = false; el("interval-note").textContent = "Drag to zoom · Click two points to measure the interval."; draw(); } return; }
+            const s = nearestPoint(p); if (!s) return;
+            if (!firstPoint || compared) { firstPoint = s; compared = false; el("interval-note").textContent = "First point: " + pointLabel(s) + ". Click a second point."; }
+            else { el("interval-note").textContent = "Between " + pointLabel(firstPoint) + " and " + pointLabel(s) + ": " + Math.abs(s.time_ms - firstPoint.time_ms).toLocaleString() + " ms. Click a point to start a new comparison."; compared = true; }
+    });
+    chart.addEventListener("pointercancel", () => { brushStart = null; });
+    el("reset-range").addEventListener("click", () => { graphRange = null; firstPoint = null; compared = false; el("point-note").textContent = "Hover near a point to inspect it."; el("interval-note").textContent = "Drag to zoom · Click two points to measure the interval."; draw(); });
+        function render() { const values = samples.map(s => s.wait_ms).sort((a, b) => a - b); el("count").textContent = samples.length.toLocaleString(); el("latest").textContent = samples.length ? ms(samples[samples.length - 1].wait_ms) : "—"; el("p95").textContent = values.length ? ms(values[Math.ceil(values.length * .95) - 1]) : "—"; el("max").textContent = values.length ? ms(values[values.length - 1]) : "—";
+            for(const id of ["max","latest","p95"]){
+                const metric=el(id);
+                if(!metric.textContent.endsWith(" ms")) continue;
+                const number=metric.textContent.slice(0,-3);
+
+                const unit=document.createElement("em");
+                unit.textContent="ms";
+                metric.replaceChildren(number+" ",unit);
+            }
+            const rows = el("rows"); rows.replaceChildren();
+            const matches=samples.filter(s=>String(s.task_id).includes(el("search").value.trim()));
+            el("shown").textContent="Showing "+Math.min(25,matches.length)+" of "+matches.length.toLocaleString()+" handoffs";
+            el("noRows").hidden=!!matches.length; el("interval-note").hidden=!samples.length; el("reset-range").disabled=!graphRange;
+            (el("order").value === "slowest" ? [...matches].sort((a, b) => b.wait_ms - a.wait_ms || b.time_ms - a.time_ms).slice(0, 25) : matches.slice(-25).reverse()).forEach(s => { const tr = document.createElement("tr");[new Date(s.time_ms).toLocaleDateString()+"  "+chartTime(s.time_ms), ms(s.wait_ms), String(s.attempt), String(s.task_id)].forEach(value => { const td = document.createElement("td"); td.textContent = value; tr.appendChild(td); }); rows.appendChild(tr); }); draw(); }
+        async function load() { if (loading || demo) return; loading = true; try { const response = await fetch("/api/handoffs", { cache: "no-store" }); if (!response.ok) throw new Error(`HTTP ${response.status}`); const data = await response.json(); if (!Array.isArray(data)) throw new Error("Invalid response"); if (demo) return; samples = data.filter(s => s && Number.isFinite(s.time_ms) && Number.isFinite(s.wait_ms) && s.wait_ms >= 0 && Number.isFinite(new Date(s.time_ms).getTime())).sort((a, b) => a.time_ms - b.time_ms); render(); el("status").toggleAttribute("data-ok",true); el("status").textContent = `Updated ${new Date().toLocaleTimeString()}`; } catch (error) { if (demo) return; el("status").removeAttribute("data-ok"); el("status").textContent = `Unable to refresh (${error.message}). Displayed data may be stale.`; } finally { loading = false; } }
+        el("order").addEventListener("change", render); el("refresh").addEventListener("click", load);
+        window.addEventListener("resize", draw);
+        document.fonts.ready.then(draw);
+
+        el("search").addEventListener("input",render);
+        el("refresh").addEventListener("click",()=>{if(!demo) loadHealth()});
+        el("preview").onclick=()=>el("demo").click();
+        el("demo").onclick=()=>{
+            demo=!demo; el("status").removeAttribute("data-ok");
+            el("demo").setAttribute("aria-pressed",String(demo));
+            el("demo").textContent=demo?"Exit demo":"Try demo";
+            el("banner").hidden=!demo;
+            el("health").hidden=demo;
+            document.querySelector('a[href="#health"]').hidden=demo;
+            el("refresh").disabled=demo;
+            el("search").value="";
+            samples=[];
+            if(demo){
+                const end=Date.now();
+                samples=Array.from({length:1000},(_,i)=>{
+                    const wave=Math.pow(.5+.5*Math.sin(i/47),3);
+                    const wait=Math.random()<.52?0:Math.round(Math.random()*(2+wave*8));
+                    return {time_ms:end-(999-i)*60,wait_ms:wait,attempt:2+i%4,task_id:"demo_"+(100000+i)};
+                });
+            }
+            el("status").textContent=demo?"Simulated data":"Loading…";
+            el("reset-range").click();
+            render();
+            if(!demo){load(); loadHealth();}
+        };
+        window.addEventListener("scroll",()=>{
+            const current=["health","samples"].find(id=>!el(id).hidden&&el(id).getBoundingClientRect().top<100)||"overview";
+            document.querySelectorAll(".tabs a").forEach(a=>a.classList.toggle("active",a.hash==="#"+current));
+        });
+
+        const traces = [...document.querySelectorAll(".summary svg")];
+        const readings = [...document.querySelectorAll(".summary output")];
+        const bins = 40, pitch = 240/bins;
+        let series = [], cursor = -1;
+        function inspectBin(index) {
+            cursor = index;
+            traces.forEach((svg,i)=>{
+                const marker = svg.querySelector("line");
+                if (!marker) return;
+                marker.setAttribute("visibility", index<0 ? "hidden" : "visible");
+                marker.setAttribute("transform","translate("+(index+.5)*pitch+" 0)");
+                const v=series[index]?.[i];
+                readings[i].textContent=index<0 ? "" : v==null ? "—" : i ? ms(v) : v;
+            });
+        }
+        traces.forEach(svg=>{
+            svg.addEventListener("pointermove",e=>{
+                const r=svg.getBoundingClientRect();
+                inspectBin(Math.min(bins-1,Math.max(0,Math.floor((e.clientX-r.left)*bins/r.width))));
+            });
+            svg.addEventListener("pointerleave",()=>inspectBin(-1));
+            svg.addEventListener("pointercancel",()=>inspectBin(-1));
+        });
+        function drawTrends(){
+            const blocks = Array.from({length:bins},()=>[]);
+            const start=samples[0]?.time_ms, span=samples.at(-1)?.time_ms-start;
+            for(const s of samples){
+                const b=span ? Math.min(bins-1,Math.floor((s.time_ms-start)*bins/span)) : bins-1;
+                blocks[b].push(s.wait_ms);
+            }
+            series=blocks.map(values=>{
+                const last=values.at(-1);
+                values.sort((a,b)=>a-b);
+                return [values.length,last,values[Math.ceil(values.length*.95)-1],values.at(-1)];
+            });
+            const limit=Math.max(1,...samples.map(s=>s.wait_ms));
+            traces.forEach((svg,i)=>{
+                svg.toggleAttribute("hidden",!samples.length);
+                const scale=i ? limit : Math.max(1,...series.map(row=>row[0]));
+                let art="", prev=null;
+                series.forEach((row,j)=>{
+                    const v=row[i], x=(j+.5)*pitch, y=41-38*v/scale;
+                    if(v==null) return
+                    if(!i){
+                        if(v) art+='<rect x="'+(x-2)+'" y="'+y+'" width="4" height="'+Math.max(2,42-y)+'" rx="1.5" fill="currentColor"/>';
+                    }else{
+                        if(prev && x-prev.x>pitch){
+                            art+='<path d="M'+prev.x+' '+prev.y+' L'+x+' '+y+'" fill="none" stroke="currentColor" stroke-opacity=".55" stroke-dasharray="3 3"/>';
+                        }else if(prev){
+                            const path="M"+prev.x+" "+prev.y+" L"+x+" "+y;
+                            art+='<path d="'+path+' V42 H'+prev.x+' Z" fill="url(#wash'+i+')"/><path d="'+path+'" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
+                        }
+                        if(!prev || x-prev.x>pitch || series[j+1]?.[i]==null) art+='<circle cx="'+x+'" cy="'+y+'" r="2.2" fill="currentColor"/>';
+                        prev={x,y};
+                    }
+                });
+                svg.innerHTML='<defs><linearGradient id="wash'+i+'" x2="0" y2="42" gradientUnits="userSpaceOnUse"><stop stop-color="currentColor" stop-opacity=".27"/><stop offset="1" stop-color="currentColor" stop-opacity=".02"/></linearGradient></defs>'+art+'<line y1="0" y2="44" stroke="#fff" stroke-opacity=".7" visibility="hidden"/>';
+            });
+            inspectBin(samples.length ? cursor : -1);
+        }
+        draw(); load(); setInterval(load, 5000);
+        function drawDistribution() {
+            drawTrends();
+            const box = el("distribution");
+            box.replaceChildren();
+            el("dist-empty").hidden = !!samples.length;
+            const groups = [[0,"0 ms","#54ebc0"],[1,"1 ms","#72baff"],[5,"2–5 ms","#b79aff"],[Infinity,"6+ ms","#ffb876"]];
+            const counts = groups.map(()=>0);
+
+            samples.forEach(s=>{
+                counts[groups.findIndex(([limit])=>s.wait_ms<=limit)]++;
+
+            });
+            if (!samples.length) return;
+            let total=0, stops=[];
+            const ring=document.createElement("div");
+            ring.className="ring";
+            ring.innerHTML='<div class="core"><strong>'+samples.length.toLocaleString()+'</strong>handoffs</div>';
+            box.append(ring);
+            groups.forEach(([,label,color],i)=>{
+                const pct=100*counts[i]/samples.length;
+                stops.push(color+" "+total+"% "+(total+pct)+"%");
+                total+=pct;
+                const row=document.createElement("div");
+                row.className="legend";
+                row.innerHTML='<i style="--c:'+color+'"></i>'+label+'<b>'+counts[i].toLocaleString()+'</b><small>'+pct.toFixed(1)+'%</small>';
+                box.append(row);
+            });
+            ring.style.background="conic-gradient("+stops.join(",")+")";
+        }
+        let healthLoading = false, healthLastUpdate = null;
+        async function loadHealth() {
+            if (demo || healthLoading) return;
+            healthLoading = true;
+            const setHealth = (id, value) => { document.getElementById(id).textContent = String(value); };
+            const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 8000);
+            try {
+                const response = await fetch("/api/health", { cache: "no-store", signal: controller.signal });
+                if (!response.ok) throw new Error("health request failed");
+                const h = await response.json();
+                if (![h.as_of_ms, h.outstanding, h.eligible, h.unexpired_leases, h.tracked, h.oldest_tracked_ms].every(Number.isFinite) || !Array.isArray(h.completions)) throw new Error("invalid snapshot");
+                const fmt = n => Number(n).toLocaleString();
+                const age = n => n < 1000 ? fmt(n) + " ms" : n < 60000 ? (n / 1000).toFixed(1) + " s" : n < 3600000 ? (n / 60000).toFixed(1) + " min" : (n / 3600000).toFixed(1) + " h";
+                setHealth("health-total", fmt(h.outstanding)); setHealth("health-eligible", fmt(h.eligible)); setHealth("health-leased", fmt(h.unexpired_leases));
+                setHealth("health-oldest", h.oldest_tracked_ms >= 0 && h.tracked <= h.outstanding ? age(h.oldest_tracked_ms) : "—");
+                setHealth("health-coverage", "Eligible includes ready or expired tasks; leases are not active workers. Tracked creation records: " + (h.tracked < 0 ? "unavailable" : fmt(h.tracked) + " / " + fmt(h.outstanding) + " outstanding") + ". Capped at 10,000; older or untracked tasks may be missing.");
+                const cutoff = h.as_of_ms - 60000;
+                const dated = h.completions.filter(e => e && typeof e === "object" && Number.isFinite(e.time_ms));
+                const recent = dated.filter(e => e.time_ms >= cutoff && e.time_ms <= h.as_of_ms);
+                const partial = h.invalid_completions > 0 || dated.length !== h.completions.length || dated.some(e => e.time_ms > h.as_of_ms) || (h.stored_completions >= 1000 && (!dated.length || Math.min(...dated.map(e => e.time_ms)) >= cutoff));
+                const available = h.completion_store_ok === true;
+                const attempts = recent.filter(e => Number.isFinite(e.attempt) && e.attempt >= 1);
+                const timings = recent.map(e => e.enqueue_to_ack_ms).filter(n => Number.isFinite(n) && n >= 0).sort((a, b) => a - b);
+                setHealth("health-acks", available ? (partial ? "≥" : "") + fmt(recent.length) : "—");
+                setHealth("health-retries", available ? (partial || attempts.length < recent.length ? "≥" : "") + fmt(attempts.filter(e => e.attempt > 1).length) : "—");
+                setHealth("health-timed", available ? fmt(timings.length) : "—");
+                setHealth("health-p95", available && timings.length ? age(timings[Math.ceil(timings.length * 0.95) - 1]) : "—");
+                const attributed = recent.filter(e => typeof e.worker_id === "string" && e.worker_id.length > 0);
+                const workers = new Map();
+                attributed.forEach(e => workers.set(e.worker_id, (workers.get(e.worker_id) || 0) + 1));
+                const topWorkers = [...workers.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, n]) => id + ": " + fmt(n)).join(" · ");
+                setHealth("health-workers", available ? "Worker ACKs in 60s (top 5 retained): " + (topWorkers || "none") + "; unattributed: " + fmt(recent.length - attributed.length) : "Worker ACK activity unavailable.");
+                setHealth("health-window", available ? "Successful ACKs only; enqueue-to-ACK includes wait, processing and retries. P95 covers timed ACKs only. Retains last 1,000 completions. " + (partial ? "Window is partial; counts are lower bounds." : "Window: last 60 seconds.") : "Completion telemetry unavailable.");
+                healthLastUpdate = new Date(h.as_of_ms).toLocaleTimeString();
+                setHealth("health-status", "Snapshot at " + healthLastUpdate + " (Redis clock) · refreshes every 5s");
+            } catch (error) { setHealth("health-status", healthLastUpdate ? "Unavailable — values stale since " + healthLastUpdate : "Queue health unavailable"); } finally { clearTimeout(timeout); healthLoading = false; }
+        }
+        loadHealth();
+        setInterval(loadHealth, 5000);
+    </script>
+</body>
+
+</html>

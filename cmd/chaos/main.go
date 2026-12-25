@@ -90,7 +90,7 @@ func main() {
 				}
 
 				// Normal execution: Acknowledge the task
-				err = q.Acknowledge(ctx, task.ID)
+				err = q.Acknowledge(ctx, task.ID, task.LeaseToken)
 				if err == nil {
 					latency := time.Since(taskStartTime).Milliseconds()
 					workerLatencies[workerID] = append(workerLatencies[workerID], latency)
